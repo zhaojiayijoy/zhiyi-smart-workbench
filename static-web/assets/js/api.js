@@ -83,6 +83,9 @@
       login: function (role, username, password) {
         return _req("/auth/login", { method: "POST", body: { role: role, username: username, password: password } });
       },
+      demoLogin: function (role, username) {
+        return _req("/auth/demo-login", { method: "POST", body: { role: role, username: username } });
+      },
       me: function () { return _req("/auth/me"); },
       logout: function () { return _req("/auth/logout", { method: "POST" }); },
       bind: function (p) { return _req("/auth/bind", { method: "POST", body: p }); },

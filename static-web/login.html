@@ -93,13 +93,13 @@
       <button class="btn primary" type="submit" id="loginBtn">登录</button>
     </form>
     <div class="login-hint" id="loginHint">
-      <div class="cred-row" data-role="teacher" data-user="teacher" data-pass="Zhiyi@2026">
-        <span class="cred-tag">教师</span><span>账号 <b>teacher</b> · 密码 <b>Zhiyi@2026</b></span>
+      <div class="cred-row" data-role="teacher" data-user="teacher">
+        <span class="cred-tag">教师</span><span>账号 <b>teacher</b></span>
       </div>
-      <div class="cred-row" data-role="student" data-user="20240101" data-pass="240101">
-        <span class="cred-tag stu">学生</span><span>账号 <b>20240101</b> · 密码 <b>240101</b></span>
+      <div class="cred-row" data-role="student" data-user="20240101">
+        <span class="cred-tag stu">学生</span><span>账号 <b>20240101</b></span>
       </div>
-      <div class="cred-tip">点击任一账号可直接填入。学生账号为学号，初始密码为学号后 6 位；教师账号可用 .env 的 EDU_TEACHER_USER / EDU_TEACHER_PASS 覆盖。</div>
+      <div class="cred-tip">点击任一账号可直接登录。账号和密码由服务端环境变量配置，密码不会写入网页源码。</div>
     </div>
     <div class="login-foot">首次登录后建议在右上角「修改密码」中更换初始密码。</div>
   </div>
@@ -138,17 +138,29 @@
     });
   }
 
-  // 初始账号卡片：点击填入并切换到对应身份
+  // 初始账号卡片：通过服务端配置的账号直接登录，不把密码发送到浏览器
   document.querySelectorAll(".cred-row").forEach(function (row) {
     row.addEventListener("click", function () {
       role = row.getAttribute("data-role");
+      var username = row.getAttribute("data-user") || "";
       sync();
-      userEl.value = row.getAttribute("data-user") || "";
-      passEl.value = row.getAttribute("data-pass") || "";
+      userEl.value = username;
+      btn.disabled = true;
+      btn.textContent = "登录中…";
       document.querySelectorAll(".login-tabs button").forEach(function (b) {
         b.classList.toggle("on", b.getAttribute("data-role") === role);
       });
-      msg.textContent = "";
+      EduAPI.auth.demoLogin(role, username).then(function (res) {
+        var token = res && res.token;
+        var user = res && res.user;
+        if (!token || !user) throw new Error("登录返回异常");
+        EduAuth.setSession(token, user);
+        location.replace(role === "student" ? "student.html" : "index.html");
+      }).catch(function (err) {
+        msg.textContent = err.message || "快捷登录失败";
+        btn.disabled = false;
+        btn.textContent = "登录";
+      });
     });
   });
 

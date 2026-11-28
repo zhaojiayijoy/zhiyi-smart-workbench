@@ -51,7 +51,7 @@ app.add_middleware(
 # ---------------------------------------------------------------------------
 # 登录鉴权：除公开接口外 /api/* 一律需要令牌；学生账号只能访问学生接口
 # ---------------------------------------------------------------------------
-_AUTH_PUBLIC = {"/api/health", "/api/auth/login", "/api/auth/logout"}
+_AUTH_PUBLIC = {"/api/health", "/api/auth/login", "/api/auth/demo-login", "/api/auth/logout"}
 
 
 def _request_token(request: Request) -> str:
@@ -261,6 +261,11 @@ class LoginIn(BaseModel):
     password: str = ""
 
 
+class QuickLoginIn(BaseModel):
+    role: str = "teacher"
+    username: str = ""
+
+
 class BindIn(BaseModel):
     college: str = ""
     major: str = ""
@@ -287,6 +292,18 @@ def auth_login(body: LoginIn):
     if role not in ("teacher", "student"):
         raise HTTPException(400, "登录身份仅支持教师或学生")
     user, token = auth.login(role, body.username, body.password)
+    if not user:
+        return err(token, 401)
+    return ok({"token": token, "user": auth.public_user(user)})
+
+
+@app.post("/api/auth/demo-login")
+def auth_demo_login(body: QuickLoginIn):
+    """Login cards use server-side configured accounts; no password is sent to the browser."""
+    role = (body.role or "").strip().lower()
+    if role not in ("teacher", "student"):
+        raise HTTPException(400, "登录身份仅支持教师或学生")
+    user, token = auth.quick_login(role, body.username)
     if not user:
         return err(token, 401)
     return ok({"token": token, "user": auth.public_user(user)})

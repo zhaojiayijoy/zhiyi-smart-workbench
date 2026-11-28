@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: zhiyi-smart-workbench
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    envVars:
+      - key: EDU_API_HOST
+        value: 0.0.0.0
+      - key: EDU_TEACHER_USER
+        value: teacher
+      - key: EDU_TEACHER_PASS
+        sync: false
+      - key: EDU_DEMO_STUDENT_USER
+        value: 20240101
+      - key: EDU_DEMO_STUDENT_PASS
+        sync: false
+      - key: EDU_QUICK_LOGIN_ENABLED
+        value: "true"
+      - key: LLM_API_KEY
+        sync: false
+    disk:
+      name: workbench-data
+      mountPath: /app/.data
+      sizeGB: 1

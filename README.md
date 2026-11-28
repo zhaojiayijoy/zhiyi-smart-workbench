@@ -12,8 +12,9 @@ python -m venv .venv
 Copy-Item .env.example .env
 ```
 
-编辑 `.env`，首次启动必须填写自己的 `EDU_TEACHER_PASS`（至少 12 位）；
-教师用户名默认为 `teacher`。模型功能另需配置自己的服务密钥，演示预演不需要密钥。
+编辑 `.env`，填写教师和演示学生的初始密码。账号默认分别为 `teacher` 和 `20240101`，
+可通过 `EDU_TEACHER_USER`、`EDU_TEACHER_PASS`、`EDU_DEMO_STUDENT_USER`、
+`EDU_DEMO_STUDENT_PASS` 覆盖。密码不要提交到 Git；模型功能另需配置自己的服务密钥，演示预演不需要密钥。
 不要把 `.env`、数据库、学生名单或作业提交到 Git。
 
 ```powershell
@@ -60,7 +61,9 @@ API 与静态页面由同一个服务托管，无需再启动静态服务器。
 重置不可恢复，请先备份。数据库重置本身不删除外部课程目录，必要时单独核对清理。
 
 已有教师账号不会因为修改 `.env` 自动更换密码。
-旧部署如曾使用公开的初始密码，必须单独修改现有账号密码，并使旧会话失效。
+首次启动会把配置中的教师账号和演示学生账号同步一次，并使这两个账号的旧会话失效；
+同步完成后会在 `.data/.bootstrap-credentials-v1` 写入标记，后续重启不会覆盖用户自行修改的密码。
+如果需要再次强制同步，先停止服务并删除该标记，再启动服务；操作前请确认这是有意行为。
 
 ## 测试
 
@@ -91,3 +94,11 @@ python -m streamlit run streamlit_app.py
 
 Streamlit 默认只监听 `127.0.0.1:8501`。`run_service.ps1` 管理的是此 Streamlit 服务，
 不是 Web/API 服务。生产环境还应补充任务队列、维护锁、审计记录、限流与依赖锁定。
+
+### 跨设备部署
+
+仓库已提供 `Dockerfile` 和 `render.yaml`，可部署到支持 Docker 的 Web 服务平台。
+部署时必须使用持久化磁盘挂载 `/app/.data`，否则 SQLite 数据库会在服务重启或重新部署后丢失。
+部署完成后直接访问平台分配的 HTTPS 地址即可在电脑、平板和手机上使用；页面与 API 由同一个服务托管，
+无需再配置 `edu_api_base`。`EDU_TEACHER_PASS`、`EDU_DEMO_STUDENT_PASS`、`LLM_API_KEY` 等私密变量
+必须在平台的环境变量页面填写，不要提交到 Git。登录页账号卡片使用服务端配置执行快捷登录，密码不会出现在网页源码中。
