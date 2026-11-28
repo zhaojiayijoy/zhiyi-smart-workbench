@@ -99,7 +99,7 @@
       <div class="cred-row" data-role="student" data-user="20240101">
         <span class="cred-tag stu">学生</span><span>账号 <b>20240101</b></span>
       </div>
-      <div class="cred-tip">点击任一账号可直接登录。账号和密码由服务端环境变量配置，密码不会写入网页源码。</div>
+      <div class="cred-tip">点击任一账号可使用服务端配置的快捷登录；密码只保存在部署平台私密环境变量中。</div>
     </div>
     <div class="login-foot">首次登录后建议在右上角「修改密码」中更换初始密码。</div>
   </div>
@@ -138,7 +138,7 @@
     });
   }
 
-  // 初始账号卡片：通过服务端配置的账号直接登录，不把密码发送到浏览器
+  // 初始账号卡片：使用服务端配置的快捷登录，不把密码发送到浏览器
   document.querySelectorAll(".cred-row").forEach(function (row) {
     row.addEventListener("click", function () {
       role = row.getAttribute("data-role");

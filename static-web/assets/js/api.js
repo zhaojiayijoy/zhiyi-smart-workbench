@@ -7,9 +7,12 @@
     var saved = null;
     try { saved = localStorage.getItem("edu_api_base"); } catch (e) { saved = null; }
     if (saved) return saved;
-    // 本地预览：静态站跑在 8765，接口在 8700
+    // 本地预览：静态站跑在 8765，接口在 8700；其他本地端口按当前服务地址访问。
     var host = location.hostname;
-    if (host === "localhost" || host === "127.0.0.1" || host === "") return "http://127.0.0.1:8700/api";
+    if ((host === "localhost" || host === "127.0.0.1" || host === "") && String(location.port || "") === "8765") {
+      return "http://127.0.0.1:8700/api";
+    }
+    if (host === "localhost" || host === "127.0.0.1" || host === "") return location.origin + "/api";
     // 服务器部署：静态站与接口同源（同一个 uvicorn 端口）
     return location.origin + "/api";
   })();
@@ -158,6 +161,37 @@
       },
       remove: function (id) { return _req("/tasks/" + id, { method: "DELETE" }); },
       publish: function (body) { return _req("/tasks/publish", { method: "POST", body: body }); }
+    },
+    // 预演页面使用的统一接口。保留 tasks/lesson 作为底层兼容入口。
+    lessons: {
+      list: function (options) {
+        options = options || {};
+        var pid = options.project_id || options.projectId || "";
+        var kind = options.kind || "lesson";
+        var q = "?project_id=" + encodeURIComponent(pid) + "&kind=" + encodeURIComponent(kind);
+        if (options.limit) q += "&limit=" + encodeURIComponent(options.limit);
+        return _req("/tasks" + q).then(function (rows) {
+          return { ok: true, items: Array.isArray(rows) ? rows : ((rows && rows.items) || []) };
+        });
+      }
+    },
+    rehearsals: {
+      list: function (courseId) {
+        return _req("/rehearsals?courseId=" + encodeURIComponent(courseId));
+      },
+      get: function (id) { return _req("/rehearsals/" + encodeURIComponent(id)); },
+      create: function (body) { return _req("/rehearsals", { method: "POST", body: body || {} }); },
+      demo: function (body) {
+        if (typeof body === "number" || typeof body === "string") body = { courseId: body };
+        return _req("/rehearsals/demo", { method: "POST", body: body || {} });
+      },
+      patch: function (id, patchId, action) {
+        if (["apply", "reject", "undo"].indexOf(action) < 0) {
+          return Promise.reject(new Error("不支持的修补操作：" + action));
+        }
+        return _req("/rehearsals/" + encodeURIComponent(id) + "/patches/" +
+          encodeURIComponent(patchId) + "/" + action, { method: "POST", body: {} });
+      }
     },
     lesson: {
       generate: function (p) { return _req("/lesson/generate", { method: "POST", body: p }); },

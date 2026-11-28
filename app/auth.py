@@ -50,6 +50,7 @@ TEACHER_USER = os.getenv("EDU_TEACHER_USER", "teacher")
 TEACHER_PASS = os.getenv("EDU_TEACHER_PASS", "")
 DEMO_STUDENT_NO = os.getenv("EDU_DEMO_STUDENT_USER", "20240101")
 DEMO_STUDENT_PASS = os.getenv("EDU_DEMO_STUDENT_PASS", "")
+BOOTSTRAP_VERSION = os.getenv("EDU_BOOTSTRAP_VERSION", "v1")
 
 
 def quick_login_enabled() -> bool:
@@ -104,10 +105,13 @@ def ensure_demo_student() -> bool:
 
 
 def sync_bootstrap_credentials() -> dict[str, int]:
-    """首次启动时同步部署配置，之后保留用户自行修改的密码。"""
+    """按凭据版本同步一次部署配置，之后保留用户自行修改的密码。"""
     marker = _bootstrap_marker()
-    if marker.exists():
-        return {"teachers_updated": 0, "students_updated": 0}
+    try:
+        if marker.exists() and marker.read_text(encoding="utf-8").strip() == BOOTSTRAP_VERSION:
+            return {"teachers_updated": 0, "students_updated": 0}
+    except OSError:
+        pass
 
     teachers_updated = students_updated = 0
     teacher = db.get_user_by_username(TEACHER_USER)
@@ -123,7 +127,7 @@ def sync_bootstrap_credentials() -> dict[str, int]:
         students_updated = 1
 
     marker.parent.mkdir(parents=True, exist_ok=True)
-    marker.write_text("credentials synchronized\n", encoding="utf-8")
+    marker.write_text(BOOTSTRAP_VERSION + "\n", encoding="utf-8")
     return {"teachers_updated": teachers_updated, "students_updated": students_updated}
 
 

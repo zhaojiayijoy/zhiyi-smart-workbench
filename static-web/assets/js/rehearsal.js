@@ -2,6 +2,9 @@
 (function(){
   "use strict";
 
+  const API = window.EduAPI || null;
+  const Edu = window.Edu || null;
+
   const PERSONAS = [
     { id: "novice",     name: "基础薄弱型", avatar: "基", color: "#7A9C88", desc: "跟不上讲解、混淆前置概念、练习中误用概念" },
     { id: "challenger", name: "深度追问型", avatar: "深", color: "#B9885C", desc: "追问概念边界、提出延伸问题、挑战案例成立性" },
@@ -10,7 +13,32 @@
 
   function $(sel){ return document.querySelector(sel); }
   function $all(sel){ return Array.from(document.querySelectorAll(sel)); }
-  function notify(msg){ if (window.EduAPI && EduAPI.notify) EduAPI.notify(msg); else toast(msg); }
+  function notify(msg){ if (API && typeof API.notify === "function") API.notify(msg); else toast(msg); }
+  function esc(value){
+    return String(value == null ? "" : value).replace(/[&<>"']/g, function(ch){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;", "'":"&#39;"}[ch];
+    });
+  }
+  function resultItems(value){
+    if (Array.isArray(value)) return value;
+    return value && Array.isArray(value.items) ? value.items : [];
+  }
+  function lessonList(courseId){
+    if (API && API.lessons && typeof API.lessons.list === "function") {
+      return Promise.resolve(API.lessons.list({ project_id: courseId, limit: 1 })).then(resultItems);
+    }
+    if (API && API.tasks && typeof API.tasks.list === "function") {
+      return Promise.resolve(API.tasks.list(courseId, "lesson")).then(resultItems);
+    }
+    return Promise.resolve([]);
+  }
+  function rehearsalList(courseId){
+    if (API && API.rehearsals && typeof API.rehearsals.list === "function") {
+      return Promise.resolve(API.rehearsals.list(courseId));
+    }
+    return Promise.resolve({ok:false, items:[]});
+  }
+  function currentCourse(){ return Edu && typeof Edu.getSelectedCourse === "function" ? Edu.getSelectedCourse() : null; }
   function toast(msg){
     const t = document.querySelector(".toast"); if (!t) return;
     t.textContent = msg; t.classList.add("on");
@@ -19,6 +47,8 @@
 
   let currentRehearsalId = null;
   let selectedPersonas = new Set(["novice","challenger","operator"]);
+  let courseEpoch = 0;
+  let initialized = false;
 
   function initPersonas(){
     const box = $("#rhPersonas"); if (!box) return;
@@ -42,34 +72,49 @@
     });
   }
 
-  async function initPage(){
-    initPersonas();
-    // 显示当前课程
-    if (window.Edu && Edu.getSelectedCourse){
-      const c = Edu.getSelectedCourse();
-      $("#rhCourseName").textContent = c ? `${c.name} · ${c.class||"未分班"}` : "请先选择课程";
-    }
-    // 显示最新备课包
-    try {
-      const lessons = await API.lessons.list({ limit: 1 });
-      if (lessons && lessons.items && lessons.items.length){
-        const first = lessons.items[0];
-        $("#rhLessonPkg").textContent = first.prompt ? first.prompt.slice(0,50) + "…" : "最新备课包";
-      }
-    } catch(e){ $("#rhLessonPkg").textContent = "尚未生成"; }
-    // 加载历史
-    await loadHistory();
-    // 加载未完成/最近一次预演详情
-    const last = ($("#rhHistory .rh-history-item") || [])[0];
-    if (last) await openRehearsal(parseInt(last.dataset.rid));
+  function clearResults(){
+    ["#rhTimeline", "#rhRisks", "#rhPatches", "#rhSum", "#rhLessonPkg"].forEach(sel => {
+      const el = $(sel); if (!el) return;
+      if (sel === "#rhLessonPkg") el.textContent = "尚未生成";
+      else el.innerHTML = "";
+    });
+    const progress = $("#rhProgressWrap"); if (progress) progress.style.display = "none";
+    const history = $("#rhHistory"); if (history) history.innerHTML = "";
+    currentRehearsalId = null;
   }
 
-  async function loadHistory(){
+  async function initPage(){
+    if (initialized) return;
+    initialized = true;
+    initPersonas();
+    await refreshCourse();
+  }
+
+  async function refreshCourse(){
+    const epoch = ++courseEpoch;
+    const c = currentCourse();
+    const name = $("#rhCourseName");
+    if (name) name.textContent = c ? `${esc(c.name)} · ${esc(c.class||"未分班")}` : "请先选择课程";
+    clearResults();
+    const historyPromise = loadHistory(c, epoch);
+    const lessonPromise = lessonList(c && c.id).then(lessons => {
+      if (epoch !== courseEpoch || !c || !$("#rhLessonPkg")) return;
+      const first = lessons[0];
+      $("#rhLessonPkg").textContent = first ? (first.prompt ? String(first.prompt).slice(0,50) + "…" : "最新备课包") : "尚未生成";
+    }).catch(() => {
+      if (epoch === courseEpoch && $("#rhLessonPkg")) $("#rhLessonPkg").textContent = "尚未生成";
+    });
+    await historyPromise;
+    await lessonPromise;
+  }
+
+  async function loadHistory(course, epoch){
     const box = $("#rhHistory"); if (!box) return;
-    const c = window.Edu && Edu.getSelectedCourse ? Edu.getSelectedCourse() : null;
+    const c = course || currentCourse();
     if (!c){ box.innerHTML = '<div class="mini" style="color:var(--text-3)">请先选择课程</div>'; return; }
     try {
-      const list = await fetch(`/api/rehearsals?courseId=${c.id}`).then(r=>r.json());
+      const list = await rehearsalList(c.id);
+      if (epoch != null && epoch !== courseEpoch) return;
       if (!list.ok || !list.items.length){ box.innerHTML = '<div class="mini" style="color:var(--text-3)">暂无预演记录</div>'; return; }
       box.innerHTML = list.items.map(r => {
         const time = new Date(r.created_at*1000);
@@ -86,11 +131,16 @@
       $all("#rhHistory .rh-history-item").forEach(el => {
         el.addEventListener("click", () => openRehearsal(parseInt(el.dataset.rid)));
       });
+      const last = box.querySelector ? box.querySelector(".rh-history-item") : $("#rhHistory .rh-history-item");
+      if (last) await openRehearsal(parseInt(last.dataset.rid), epoch);
     } catch(e){ box.innerHTML = '<div class="mini" style="color:#D98F7A">加载失败</div>'; }
   }
 
-  async function openRehearsal(rid){
-    const r = await fetch(`/api/rehearsals/${rid}`).then(r=>r.json());
+  async function openRehearsal(rid, epoch){
+    const r = API && API.rehearsals && typeof API.rehearsals.get === "function"
+      ? await API.rehearsals.get(rid)
+      : {ok:false};
+    if (epoch != null && epoch !== courseEpoch) return;
     if (!r.ok) return notify("预演记录不存在");
     currentRehearsalId = rid;
     renderSession(r.item);
@@ -162,22 +212,22 @@
       const evs = eventsByStage[stage.stageId] || [];
       return `<div class="rh-stage">
         <div class="rh-stage-head">
-          <span class="rh-stage-name">${stage.name}</span>
-          <span class="rh-stage-min">${stage.minutes||5} 分钟</span>
+        <span class="rh-stage-name">${esc(stage.name)}</span>
+        <span class="rh-stage-min">${esc(stage.minutes||5)} 分钟</span>
         </div>
-        ${stage.objective ? `<div class="rh-stage-obj">目标：${stage.objective}</div>` : ""}
+        ${stage.objective ? `<div class="rh-stage-obj">目标：${esc(stage.objective)}</div>` : ""}
         ${evs.length ? evs.map(e => {
           const p = personaMap[e.personaId] || { name: "?", color: "#8FA094" };
           const etag = ({question:"提问",misconception:"误解",operation_block:"操作卡点",disengagement:"走神",challenge:"追问",time_risk:"时间风险"})[e.eventType] || "事件";
           return `<div class="rh-event">
             <div class="rh-event-head">
-              <span class="pchip" style="background:${p.color}22;color:${p.color};border:1px solid ${p.color}44">${p.name}</span>
-              <span class="etag">${etag}</span>
+              <span class="pchip" style="background:${p.color}22;color:${p.color};border:1px solid ${p.color}44">${esc(p.name)}</span>
+              <span class="etag">${esc(etag)}</span>
             </div>
-            <q>${e.content}</q>
-            <div class="ev"><b>证据</b>：${e.evidence||"来自模型推断"}</div>
-            <div class="ev"><b>影响</b>：${e.teacherRisk||"—"}</div>
-            <div class="resp">建议回应：${e.suggestedResponse||"—"}</div>
+            <q>${esc(e.content)}</q>
+            <div class="ev"><b>证据</b>：${esc(e.evidence||"来自模型推断")}</div>
+            <div class="ev"><b>影响</b>：${esc(e.teacherRisk||"—")}</div>
+            <div class="resp">建议回应：${esc(e.suggestedResponse||"—")}</div>
           </div>`;
         }).join("") : `<div class="mini" style="color:var(--text-3)">本阶段暂无模拟事件</div>`}
       </div>`;
@@ -199,20 +249,20 @@
       ${high ? `<div class="rh-sum-chip high"><b>${high}</b> 高风险</div>` : ""}
       ${med ? `<div class="rh-sum-chip med"><b>${med}</b> 中风险</div>` : ""}
       ${low ? `<div class="rh-sum-chip"><b>${low}</b> 低风险</div>` : ""}
-      ${s.summary && s.summary.topWeakKnowledgePoint ? `<div class="rh-sum-chip">最易误解：${s.summary.topWeakKnowledgePoint}</div>` : ""}
-      ${s.summary && s.summary.largestTimeRiskStage ? `<div class="rh-sum-chip">时间压力：${s.summary.largestTimeRiskStage}</div>` : ""}
+      ${s.summary && s.summary.topWeakKnowledgePoint ? `<div class="rh-sum-chip">最易误解：${esc(s.summary.topWeakKnowledgePoint)}</div>` : ""}
+      ${s.summary && s.summary.largestTimeRiskStage ? `<div class="rh-sum-chip">时间压力：${esc(s.summary.largestTimeRiskStage)}</div>` : ""}
     `;
     box.innerHTML = risks.map(r => {
       const levelClass = r.level === "high" ? "high" : (r.level === "medium" ? "medium" : "low");
       const patches = r.patches || [];
       return `<div class="rh-risk">
         <div class="rh-risk-head">
-          <span class="rh-risk-level ${levelClass}">${({high:"高",medium:"中",low:"低"})[r.level] || r.level}</span>
-          <span class="rh-risk-title">${r.title}</span>
+          <span class="rh-risk-level ${levelClass}">${esc(({high:"高",medium:"中",low:"低"})[r.level] || r.level)}</span>
+          <span class="rh-risk-title">${esc(r.title)}</span>
         </div>
-        <div class="rh-risk-meta"><b>类型</b>：${({knowledge_misconception:"知识误解",teaching_time:"教学时间",objective_coverage:"目标覆盖",activity_participation:"活动参与",training_executability:"实训可执行性",rubric_consistency:"评分标准一致性"})[r.type] || r.type} · <b>证据</b>：${r.evidence || "—"} · <b>影响</b>：${r.impact || "—"}</div>
+        <div class="rh-risk-meta"><b>类型</b>：${esc(({knowledge_misconception:"知识误解",teaching_time:"教学时间",objective_coverage:"目标覆盖",activity_participation:"活动参与",training_executability:"实训可执行性",rubric_consistency:"评分标准一致性"})[r.type] || r.type)} · <b>证据</b>：${esc(r.evidence || "—")} · <b>影响</b>：${esc(r.impact || "—")}</div>
         <div class="rh-risk-patches">
-          ${patches.map(pid => `<button class="rh-risk-patch-btn" data-pid="${pid}">关联修补 · ${pid}</button>`).join("")}
+          ${patches.map(pid => `<button class="rh-risk-patch-btn" data-pid="${esc(pid)}">关联修补 · ${esc(pid)}</button>`).join("")}
         </div>
       </div>`;
     }).join("");
@@ -238,21 +288,22 @@
       const rejected = p.status === "rejected";
       const stClass = applied ? "applied" : (rejected ? "rejected" : "");
       const stText = applied ? "已应用" : (rejected ? "已拒绝" : "待处理");
-      const canApply = !applied && !rejected;
-      const canUndo = applied;
-      const canReject = !applied && !rejected;
-      return `<div class="rh-patch" data-patch-id="${p.patchId}">
+      const isDemo = !!s.is_demo;
+      const canApply = !isDemo && !applied && !rejected;
+      const canUndo = !isDemo && applied;
+      const canReject = !isDemo && !applied && !rejected;
+      return `<div class="rh-patch" data-patch-id="${esc(p.patchId)}">
         <div class="rh-patch-head">
-          <span class="rh-patch-art">${artMap[p.targetArtifact] || p.targetArtifact} · ${p.targetSection||""}</span>
-          <span class="rh-patch-status ${stClass}">${stText}</span>
+          <span class="rh-patch-art">${esc(artMap[p.targetArtifact] || p.targetArtifact)} · ${esc(p.targetSection||"")}</span>
+          <span class="rh-patch-status ${stClass}">${esc(stText)}</span>
         </div>
-        <div class="rh-patch-reason"><b>为什么需要改：</b>${p.reason||""}</div>
-        <div class="rh-patch-before"><b>改前：</b>${p.before||"—"}</div>
-        <div class="rh-patch-after"><b>改后：</b>${p.after||"—"}</div>
+        <div class="rh-patch-reason"><b>为什么需要改：</b>${esc(p.reason||"")}</div>
+        <div class="rh-patch-before"><b>改前：</b>${esc(p.before||"—")}</div>
+        <div class="rh-patch-after"><b>改后：</b>${esc(p.after||"—")}</div>
         <div class="rh-patch-actions">
-          ${canApply ? `<button class="primary" data-action="apply" data-patch="${p.patchId}">应用修改</button>` : ""}
-          ${canReject ? `<button data-action="reject" data-patch="${p.patchId}">暂不修改</button>` : ""}
-          ${canUndo ? `<button data-action="undo" data-patch="${p.patchId}">撤销本次修改</button>` : ""}
+          ${canApply ? `<button class="primary" data-action="apply" data-patch="${esc(p.patchId)}">应用修改</button>` : ""}
+          ${canReject ? `<button data-action="reject" data-patch="${esc(p.patchId)}">暂不修改</button>` : ""}
+          ${canUndo ? `<button data-action="undo" data-patch="${esc(p.patchId)}">撤销本次修改</button>` : ""}
         </div>
       </div>`;
     }).join("");
@@ -262,15 +313,11 @@
       const action = btn.dataset.action, pid = btn.dataset.patch;
       btn.disabled = true;
       try {
-        let url, method, body;
-        if (action === "apply"){ url = `/api/rehearsals/${currentRehearsalId}/patches/${pid}/apply`; method="POST"; body={}; }
-        else if (action === "reject"){ url = `/api/rehearsals/${currentRehearsalId}/patches/${pid}/reject`; method="POST"; body={}; }
-        else if (action === "undo"){ url = `/api/rehearsals/${currentRehearsalId}/patches/${pid}/undo`; method="POST"; body={}; }
-        const resp = await fetch(url, { method, headers:{"content-type":"application/json"}, body: JSON.stringify(body||{}) }).then(r=>r.json());
+        const resp = await API.rehearsals.patch(currentRehearsalId, pid, action);
         if (resp.ok){
           notify(action === "apply" ? "已生成备课包 v2 草稿" : (action === "reject" ? "已拒绝" : "已撤销"));
           renderSession(resp.session);
-          await loadHistory();
+          await loadHistory(currentCourse(), courseEpoch);
         } else { notify("操作失败"); btn.disabled = false; }
       } catch(err){ notify("网络错误："+err.message); btn.disabled=false; }
     });
@@ -285,26 +332,24 @@
     $("#rhRun").textContent = "正在预演…";
 
     try {
-      const lessons = await API.lessons.list({ limit: 1 });
-      const first = (lessons && lessons.items && lessons.items.length) ? lessons.items[0] : null;
+      const lessons = await lessonList(c.id);
+      const first = lessons.length ? lessons[0] : null;
       const body = { courseId: c.id, personas: Array.from(selectedPersonas) };
       if (first) body.lessonPackageId = first.id;
 
-      const resp = await fetch("/api/rehearsals", {
-        method:"POST", headers:{"content-type":"application/json"}, body: JSON.stringify(body)
-      }).then(r=>r.json());
+      const resp = await API.rehearsals.create(body);
       if (resp.ok){
         currentRehearsalId = resp.id;
         // 轮询 4 次（每次等待模拟+LLM 可能耗时较长）
         for (let i=0;i<4;i++){
           await new Promise(r=>setTimeout(r, 500));
-          const s = await fetch(`/api/rehearsals/${resp.id}`).then(r=>r.json());
+          const s = await API.rehearsals.get(resp.id);
           if (s.ok && (s.item.status === "completed" || s.item.status === "failed")){
             renderSession(s.item); break;
           }
           if (s.ok) renderSession(s.item);
         }
-        await loadHistory();
+        await loadHistory(c, courseEpoch);
         if (first) notify("预演完成！已生成备课包 v2 草稿");
         else notify("预演完成（无备课包，使用演示数据）");
       } else { notify("预演失败："+(resp.error||"")); }
@@ -319,11 +364,8 @@
     $("#rhDemo").disabled = true; $("#rhRun").disabled = true;
     $("#rhDemo").textContent = "生成演示中…";
     try {
-      const resp = await fetch("/api/rehearsals/demo", {
-        method:"POST", headers:{"content-type":"application/json"},
-        body: JSON.stringify({ courseId: c.id, personas: Array.from(selectedPersonas) })
-      }).then(r=>r.json());
-      if (resp.ok){ await loadHistory(); }
+      const resp = await API.rehearsals.demo({ courseId: c.id, personas: Array.from(selectedPersonas) });
+      if (resp.ok){ await loadHistory(c, courseEpoch); }
     } catch(e){ notify("演示生成失败："+e.message); }
     $("#rhDemo").disabled = false; $("#rhRun").disabled = false;
     $("#rhDemo").textContent = "快速体验演示预演";
@@ -336,12 +378,15 @@
     $("#rhDemo").disabled = true; $("#rhRun").disabled = true;
     $("#rhDemo").textContent = "生成演示中…";
     try {
-      // 直接调 POST /api/rehearsals 不传备课包 → 引擎自动回落到 demo
-      const resp = await fetch("/api/rehearsals", {
-        method:"POST", headers:{"content-type":"application/json"},
-        body: JSON.stringify({ courseId: c.id, personas: Array.from(selectedPersonas) })
-      }).then(r=>r.json());
-      if (resp.ok){ currentRehearsalId = resp.id; await openRehearsal(resp.id); await loadHistory(); notify("演示预演已生成"); }
+      const startedForCourse = c.id;
+      const resp = await API.rehearsals.demo({ courseId: c.id, personas: Array.from(selectedPersonas) });
+      const latest = currentCourse();
+      if (resp.ok && latest && latest.id === startedForCourse){
+        currentRehearsalId = resp.id;
+        if (resp.id != null) await openRehearsal(resp.id, courseEpoch);
+        await loadHistory(latest, courseEpoch);
+        notify("演示预演已生成");
+      }
     } catch(e){ notify("演示生成失败："+e.message); }
     $("#rhDemo").disabled = false; $("#rhRun").disabled = false;
     $("#rhDemo").textContent = "快速体验演示预演";
@@ -354,9 +399,9 @@
     else if (btn.id === "rhDemo") demoRoute();
   });
 
-  if (window.Edu){
+  if (Edu){
     // 等 live.js 初始化完再跑
-    window.EduAPI = window.EduAPI || {};
+    if (typeof Edu.onCourseChange === "function") Edu.onCourseChange(refreshCourse);
     document.addEventListener("DOMContentLoaded", initPage);
     setTimeout(initPage, 800);
   } else {
