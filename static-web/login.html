@@ -35,10 +35,24 @@
   .login-msg{min-height:18px;font-size:12.5px;margin:2px 0 10px;color:#9C3A34}
   .login-hint{margin-top:14px;font-size:12px;line-height:1.8;color:var(--text-3,#6C7A72)}
   .login-foot{margin-top:18px;font-size:11.5px;color:var(--text-3,#6C7A72)}
+  .intro-overlay{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;background:#101713;opacity:1;visibility:visible;transition:opacity .7s ease,visibility 0s linear 0s}
+  .intro-overlay.is-hiding{opacity:0;visibility:hidden;transition:opacity .7s ease,visibility 0s linear .7s;pointer-events:none}
+  .intro-video{width:100%;height:100%;object-fit:cover;background:#101713}
+  .intro-skip{position:absolute;right:20px;bottom:20px;border:1px solid rgba(255,255,255,.45);border-radius:999px;padding:8px 14px;background:rgba(16,23,19,.55);color:#fff;font:inherit;font-size:12px;cursor:pointer;backdrop-filter:blur(8px)}
+  .intro-skip:hover{background:rgba(16,23,19,.78)}
+  .login-wrap{opacity:0;transform:translateY(8px);transition:opacity .7s ease,transform .7s ease}
+  body.intro-ready .login-wrap{opacity:1;transform:none}
+  @media (prefers-reduced-motion:reduce){.intro-overlay,.login-wrap{transition:none}}
   @media (max-width:820px){.login-wrap{grid-template-columns:1fr}.login-side{display:none}}
 </style>
 </head>
 <body data-page="login">
+<div class="intro-overlay" id="introOverlay" aria-label="开场动画">
+  <video class="intro-video" id="introVideo" autoplay muted playsinline preload="auto">
+    <source src="assets/media/opening.mp4" type="video/mp4">
+  </video>
+  <button class="intro-skip" id="introSkip" type="button">跳过开场</button>
+</div>
 <div class="login-wrap">
   <div class="login-side">
     <div class="mark">致</div>
@@ -153,6 +167,35 @@
 
   sync();
   userEl.focus();
+})();
+</script>
+<script>
+(function () {
+  "use strict";
+  var overlay = document.getElementById("introOverlay");
+  var video = document.getElementById("introVideo");
+  var skip = document.getElementById("introSkip");
+  var finished = false;
+
+  function finishIntro() {
+    if (finished) return;
+    finished = true;
+    document.body.classList.add("intro-ready");
+    overlay.classList.add("is-hiding");
+    window.setTimeout(function () { overlay.setAttribute("aria-hidden", "true"); }, 700);
+  }
+
+  skip.addEventListener("click", finishIntro);
+  video.addEventListener("ended", finishIntro);
+  video.addEventListener("error", finishIntro);
+
+  if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    finishIntro();
+  } else {
+    var play = video.play();
+    if (play && typeof play.catch === "function") play.catch(finishIntro);
+    window.setTimeout(finishIntro, 30000);
+  }
 })();
 </script>
   <script src="assets/js/cursor.js" defer></script>
