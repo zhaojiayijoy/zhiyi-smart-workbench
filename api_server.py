@@ -249,7 +249,10 @@ def _startup() -> None:
 def health() -> dict:
     key_set = bool(os.getenv("LLM_API_KEY", "") and not os.getenv("LLM_API_KEY", "").startswith("sk-REPLACE"))
     return ok({"name": "致壹 智能教育工作台 API", "llm_configured": key_set,
-               "model": os.getenv("LLM_MODEL", ""), "time": int(_now())})
+               "model": os.getenv("LLM_MODEL", ""), "time": int(_now()),
+               "auth": {"teacher_configured": bool(auth.TEACHER_PASS),
+                        "student_configured": bool(auth.DEMO_STUDENT_PASS),
+                        "quick_login_enabled": auth.quick_login_enabled()}})
 
 
 # ---------------------------------------------------------------------------

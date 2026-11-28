@@ -3,18 +3,36 @@
    接口不可达时各页面回退到 window.EDU 内置演示数据，并提示“演示模式”。 */
 (function () {
   "use strict";
+  function normalizeBase(value) {
+    var raw = String(value || "").trim();
+    if (!raw) return "";
+    try {
+      if (typeof URL === "undefined") {
+        var fallback = raw.replace(/\/+$/, "");
+        return /\/api$/i.test(fallback) ? fallback : fallback + "/api";
+      }
+      var parsed = new URL(raw, location.origin);
+      var path = (parsed.pathname || "").replace(/\/+$/, "");
+      if (!/\/api$/i.test(path)) path += "/api";
+      return parsed.origin + path;
+    } catch (e) { return ""; }
+  }
+
   var BASE = (function () {
+    var host = location.hostname || "";
+    var local = host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host === "";
+    var preview = local && String(location.port || "") === "8765";
+    var sameOrigin = normalizeBase(location.origin + "/api");
+    var defaultBase = preview ? "http://127.0.0.1:8700/api" : sameOrigin;
     var saved = null;
     try { saved = localStorage.getItem("edu_api_base"); } catch (e) { saved = null; }
-    if (saved) return saved;
-    // 本地预览：静态站跑在 8765，接口在 8700；其他本地端口按当前服务地址访问。
-    var host = location.hostname;
-    if ((host === "localhost" || host === "127.0.0.1" || host === "") && String(location.port || "") === "8765") {
-      return "http://127.0.0.1:8700/api";
+    var savedBase = normalizeBase(saved);
+    var savedIsLocalApi = savedBase === "http://127.0.0.1:8700/api" || savedBase === "http://localhost:8700/api";
+    var usable = savedBase && (savedBase === sameOrigin || (preview && local && savedIsLocalApi));
+    if (saved && !usable) {
+      try { localStorage.removeItem("edu_api_base"); } catch (e2) {}
     }
-    if (host === "localhost" || host === "127.0.0.1" || host === "") return location.origin + "/api";
-    // 服务器部署：静态站与接口同源（同一个 uvicorn 端口）
-    return location.origin + "/api";
+    return usable ? savedBase : defaultBase;
   })();
 
   function _req(path, opts) {
@@ -47,6 +65,14 @@
         }
         return json && json.data !== undefined ? json.data : json;
       });
+    }).catch(function (err) {
+      if (err && (err.name === "TypeError" || /fetch|network|\u8fde\u63a5/i.test(err.message || ""))) {
+        var network = new Error("\u65e0\u6cd5\u8fde\u63a5\u767b\u5f55\u670d\u52a1\uff0c\u8bf7\u5237\u65b0\u9875\u9762\u540e\u91cd\u8bd5");
+        network.code = "network_error";
+        network.cause = err;
+        throw network;
+      }
+      throw err;
     });
   }
 
