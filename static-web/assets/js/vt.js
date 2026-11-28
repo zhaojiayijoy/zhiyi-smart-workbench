@@ -1,66 +1,46 @@
-/* ===== 页面切换过渡（View Transitions） =====
-   同源多页跳转时用整页推移代替白屏闪烁：
-   点侧栏/卡片链接 → 按导航顺序判断方向（向下/向上）→ 新页面滑入。 */
+/* ===== 页面切换：淡出淡入 + 侧栏状态保持 =====
+   跨文档跳转的淡出淡入由 site.css 的 @view-transition 负责（旧页淡出、新页淡入）；
+   这里只做两件事：
+   1) 浏览器不支持 View Transitions 时加 .no-vt，用内容区短淡入兜底；
+   2) 记录/恢复侧栏滚动位置，切页后侧栏不跳动。 */
 (function () {
   "use strict";
 
-  // 与侧栏导航顺序保持一致；未列出的页面按“向下”处理
-  var ORDER = [
-    "index", "courses", "outline", "lesson",
-    "tasks", "rehearsal", "training",
-    "tutor", "review",
-    "analytics", "tools",
-    "student", "files", "settings", "assistant", "login"
-  ];
+  var SCROLL_KEY = "edu.navScroll";
 
-  function pageKey(pathname) {
-    var seg = pathname.split("/").pop().replace(/\.html?$/i, "");
-    return seg || "index";
+  // 1) 能力检测：不支持时走 CSS 兜底动画
+  try {
+    var supported = !!(window.CSS && CSS.supports && CSS.supports("view-transition-name", "none"));
+    if (!supported) document.documentElement.classList.add("no-vt");
+  } catch (e) {
+    document.documentElement.classList.add("no-vt");
   }
 
-  function indexOfKey(pathname) {
-    return ORDER.indexOf(pageKey(pathname));
+  // 2) 侧栏滚动位置保持
+  function navEl() { return document.querySelector(".sidebar .nav"); }
+  function saveScroll() {
+    var nav = navEl();
+    if (!nav) return;
+    try { sessionStorage.setItem(SCROLL_KEY, String(nav.scrollTop || 0)); } catch (e) {}
+  }
+  function restoreScroll() {
+    var nav = navEl();
+    if (!nav) return;
+    var v = 0;
+    try { v = parseInt(sessionStorage.getItem(SCROLL_KEY) || "0", 10) || 0; } catch (e) { v = 0; }
+    if (v > 0) nav.scrollTop = v;
   }
 
-  function record(targetHref, fromHref) {
-    var url;
-    try { url = new URL(targetHref, location.href); } catch (err) { return; }
-    if (url.origin !== location.origin) return;
-
-    var from = indexOfKey((fromHref ? new URL(fromHref, location.href) : url).pathname);
-    var to = indexOfKey(url.pathname);
-    var dir = (from >= 0 && to >= 0 && to < from) ? "up" : "down";
-    try { sessionStorage.setItem("tc-vt-dir", dir); } catch (err) { /* 隐私模式忽略 */ }
-  }
-
+  window.addEventListener("pagehide", saveScroll);
+  window.addEventListener("beforeunload", saveScroll);
   document.addEventListener("click", function (e) {
-    if (e.defaultPrevented || e.button !== 0) return;
-    if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-
     var a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
     if (!a) return;
-    if (a.target && a.target !== "_self") return;
-
-    var href = a.getAttribute("href");
-    if (!href || /^(#|javascript:|mailto:|tel:)/i.test(href)) return;
-
-    record(a.href, location.href);
+    var href = a.getAttribute("href") || "";
+    if (!href || href.charAt(0) === "#") return;
+    saveScroll();
   }, true);
 
-  // 移动端顶栏的页面导航下拉框（site.js 动态生成 .nav-mobile）
-  document.addEventListener("change", function (e) {
-    var sel = e.target;
-    if (!sel || !sel.classList || !sel.classList.contains("nav-mobile")) return;
-    if (!sel.value) return;
-    record(sel.value, location.href);
-  }, true);
-
-  // 新页面在首次绘制前套用方向，供 site.css 里的伪元素动画读取
-  try {
-    var saved = sessionStorage.getItem("tc-vt-dir");
-    if (saved === "up" || saved === "down") {
-      document.documentElement.setAttribute("data-vt", saved);
-    }
-    sessionStorage.removeItem("tc-vt-dir"); // 只用一次，避免后续程序化跳转沿用旧方向
-  } catch (err) { /* ignore */ }
+  restoreScroll();
+  window.addEventListener("load", restoreScroll);
 })();

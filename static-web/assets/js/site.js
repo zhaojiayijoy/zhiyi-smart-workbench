@@ -1049,12 +1049,12 @@
         '<div class="grid g3">' +
         '<div class="field"><label>课程名称 *</label><input type="text" id="nf_name" name="courseName" required placeholder="例如：消费者行为分析"></div>' +
         '<div class="field"><label>授课班级或对象 *</label><input type="text" id="nf_class" name="className" required placeholder="例如：市场营销 24-1"></div>' +
-        '<div class="field unit-field"><label>课时 *</label><input type="number" id="nf_hours" name="totalHours" min="1" required placeholder="请输入数字"><span class="unit-suffix">课时</span></div>' +
+        '<div class="field unit-field"><label>课时 *</label><span class="unit-wrap"><input type="number" id="nf_hours" name="totalHours" min="1" required placeholder="请输入数字"><span class="unit-suffix">课时</span></span></div>' +
         '</div>' +
         '<div class="grid g3">' +
-        '<div class="field unit-field"><label>班级人数</label><input type="number" id="nf_size" name="classSize" min="1" placeholder=""><span class="unit-suffix">人</span></div>' +
+        '<div class="field unit-field" style="--unit-w:46px"><label>班级人数</label><span class="unit-wrap"><input type="number" id="nf_size" name="classSize" min="1" placeholder=""><span class="unit-suffix">人</span></span></div>' +
         '<div class="field"><label>教材 / 课程标准版本</label><input type="text" id="nf_textbook" name="textbook" placeholder="例如：第 5 版"></div>' +
-        '<div class="field unit-field"><label>课程总课次</label><input type="number" id="nf_totalSessions" name="totalSessions" min="1" placeholder=""><span class="unit-suffix">次课</span></div>' +
+        '<div class="field unit-field"><label>课程总课次</label><span class="unit-wrap"><input type="number" id="nf_totalSessions" name="totalSessions" min="1" placeholder=""><span class="unit-suffix">次课</span></span></div>' +
         '</div>' +
         '<div class="grid g2">' +
         '<div class="field"><label>课程描述 / 备注（可选）</label><input type="text" id="nf_desc" name="desc" placeholder="一句话说明课程定位或授课时间、场地"></div>' +
@@ -1716,11 +1716,10 @@
     openByHash();
   }
 
-  document.addEventListener("DOMContentLoaded", function () {
-    // 立即应用用户偏好（主题/字号），防止后续脚本覆盖
+  // 外壳：侧栏/顶栏/交互必须在首帧前完成，避免切页时侧栏空一下再出现
+  function bootShell() {
     applyPrefs();
-    // 事件循环末尾再调一次，确保万无一失
-    setTimeout(applyPrefs, 0);
+    setTimeout(applyPrefs, 0);   // 事件循环末尾再调一次，确保万无一失
     if (!window.EDU) return;
     buildSidebar();
     buildTopbar();
@@ -1737,10 +1736,21 @@
     initPageNav();
     fillCourseFields();
     Edu.onCourseChange(function () { fillCourseFields(); renderTopCourseSummary(); });
+  }
+
+  // 依赖 api.js / live.js 的部分必须等所有脚本就绪（DOMContentLoaded）再跑
+  function bootRest() {
+    if (!window.EDU) return;
     initLive();
     initVersions();
     initAssistantFab();
-  });
+  }
+
+  if (document.querySelector(".sidebar") && document.body) bootShell();
+  else document.addEventListener("DOMContentLoaded", bootShell);
+
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", bootRest);
+  else bootRest();
 })();
 
 /* ===== 目录锚点：点击平滑滚动（约 600ms，预留 64px 吸顶偏移）+ 滚动自动高亮 ===== */
