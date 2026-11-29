@@ -985,6 +985,13 @@ def list_all_students() -> list[dict[str, Any]]:
     return [_d(r) for r in rows]
 
 
+def student_enrollments(student_no: str) -> list[dict[str, Any]]:
+    with _conn() as c:
+        rows = c.execute("SELECT project_id, student_no, class_name FROM students WHERE student_no=?",
+                         (student_no,)).fetchall()
+    return [_d(r) for r in rows]
+
+
 # ---------------------------------------------------------------------------
 # users / sessions（教师与学生账号、登录会话）
 # ---------------------------------------------------------------------------
