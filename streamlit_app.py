@@ -23,6 +23,15 @@ import streamlit.components.v1 as components
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+# Streamlit Community Cloud 的 Secrets 不保证注入为环境变量，这里补一次同步，
+# 让 app.config 里的 os.getenv 能读到密钥；本地无 secrets 文件时静默跳过。
+try:
+    for _k, _v in st.secrets.items():
+        if isinstance(_v, (str, int, float, bool)):
+            os.environ.setdefault(str(_k), str(_v))
+except Exception:
+    pass
+
 from app import db
 from app import edu_ui
 from app.config import (

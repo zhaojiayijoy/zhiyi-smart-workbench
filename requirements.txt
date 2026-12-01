@@ -6,11 +6,13 @@ pandas>=2.0,<3.0
 numpy>=1.24
 openpyxl>=3.1
 xlrd>=2.0              # 读取旧版 .xls 必需（ALLOWED_EXT 含 .xls）
-langchain>=0.3,<0.4
-langchain-core>=0.3,<0.4
-langchain-openai>=0.2,<0.3
-langchain-community>=0.3,<0.4
-streamlit>=1.40,<2     # 代码用到 st.dialog / st.container(key=) / Material 图标
+# 与已验证的本机运行环境保持一致：langchain 0.3.x 移除了 create_tool_calling_agent，
+# 会让 app/agent.py 导入失败；streamlit 1.68+ 将移除 components.v1.html。
+langchain==0.2.17
+langchain-core==0.2.43
+langchain-openai==0.1.25
+langchain-community==0.2.19
+streamlit==1.67.0      # 代码用到 st.dialog / st.container(key=) / Material 图标
 matplotlib>=3.7
 python-dotenv>=1.0
 pydantic>=2.0
