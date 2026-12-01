@@ -2,7 +2,7 @@ services:
   - type: web
     name: zhiyi-smart-workbench
     runtime: docker
-    plan: starter
+    plan: free
     dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /api/health
@@ -23,7 +23,3 @@ services:
         value: "2026-11-29-accounts-v2"
       - key: LLM_API_KEY
         sync: false
-    disk:
-      name: workbench-data
-      mountPath: /app/.data
-      sizeGB: 1
